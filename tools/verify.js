@@ -4,7 +4,7 @@
 //   2. 每条带出处的症状，引用的条文（或方后注）里确实写着该症状的关键词；
 //   3. 伤寒论方的药味数与原文“上 X 味”一致（已知的例外逐条列出原因）；
 //   4. 药物提示（HERB_NOTES）都能对上至少一味药（组成里的，或方后注加用的）；
-//   5. 方后注所据那一本的组成剂量与目录不同的，附注里写明了那一本的读法（tools/doses.js）。
+//   5. 方后注所据那一本的组成与目录不同的（剂量不同，或只在一边有的药），附注里就这一味写明了（tools/doses.js）。
 // 用法：node tools/verify.js        有错误时退出码为 1
 'use strict';
 const fs = require('fs');
@@ -138,9 +138,7 @@ for (const r of jgNoPrep) if (!(r[4] && r[4].n && r[4].n.includes('煎服法同'
 
 // 剂量：方后注和组成摆在一起，方后注所据那一本剂量不同的，附注里要写明（如越婢加术汤第五篇附方作“生姜二两”）
 const dose = undisclosed(FORMULAS, TEXT_SHL, TEXT_JG);
-for (const p of dose.problems) {
-  err(`${p.name}：组成“${p.herb}${p.cat || '（无剂量）'}”，方后注所据${p.ed}作“${p.herb}${p.src || '（未载剂量）'}”，附注里没有说明`);
-}
+for (const p of dose.problems) err(p.msg);
 
 // 药物提示：对得上组成，或方后注里加用的药（如小青龙汤“加荛花”）
 const allHerbs = FORMULAS.map((r) => r[3]).join(' ');
@@ -265,8 +263,8 @@ console.log(`方剂 ${FORMULAS.length} 首（伤寒论方药味数核对 ${check
 console.log(`金匮方后注 ${JG_PREP.size} 首（取自《金匮要略》${jgPrep.jg}、《金匮要略方论》${jgPrep.fl}，其中附方 ${(TEXT_JG.formulas || []).filter((f) => f.fu).length}）；`
   + `另有 ${jgNoPrep.length} 首在附注里说明煎服法同某方`);
 console.log(`剂量核对：${dose.compared} 首方与方后注所据那一本逐味比对，剂量不同 ${dose.diffs} 处，`
-  + (dose.problems.length ? `其中 ${dose.problems.length} 处附注没有说明；` : '附注都已说明；')
-  + `${dose.unmatched.length} 首有药名写法对不上（如原文“黄岑”），那几味没有比对`);
+  + (dose.problems.length ? `有 ${dose.problems.length} 处附注没有写明` : '附注都已写明')
+  + `；原文组成行里认不成药名的小注、用法 ${dose.known} 处，逐条列在 tools/doses.js 的 KNOWN 里`);
 console.log(`症状出处：原文 ${stats.cite} 处，方后注 ${stats.prep} 处，推断 ${stats.infer} 处`);
 for (const w of warns) console.log('提示：' + w);
 for (const e of errors) console.log('错误：' + e);
