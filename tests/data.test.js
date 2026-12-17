@@ -111,6 +111,16 @@ test('剂量要紧跟在这一味后面：服量、方名后的剂量、隔着�
   assert.deepEqual(probs(withNote('麻黄加术汤', '甘草剂量诸本不一：方后注所据《金匮要略》作“二两”。')), [['麻黄加术汤', '甘草', '二两']]);
 });
 
+test('附注里剂量前的左引号，双引号、单引号、直角引号都认', () => {
+  const gz = (n) => withRow('桂枝汤', (r) => [r[0], r[1], r[2], r[3].replace('大枣十二枚', '大枣十枚'), { ...r[4], n }]);
+  // README 示例的写法：“大枣作‘二十枚’”
+  for (const q of ['“十二枚”', '‘十二枚’', '「十二枚」', '『十二枚』']) {
+    assert.deepEqual(probs(gz(`宋本大枣作${q}。`)), [], q);
+  }
+  // 引号里写的不是那一本的剂量，照样报
+  assert.deepEqual(probs(gz('宋本大枣作‘十枚’。')), [['桂枝汤', '大枣', '十二枚']]);
+});
+
 test('KNOWN 里列的跳过项过时了要报出来', () => {
   const F = win.FORMULAS.filter((r) => r[0] !== '烧裈散');
   assert.ok(undisclosed(F, win.TEXT_SHL, win.TEXT_JG).problems.some((p) => p.name === '烧裈散'));

@@ -92,12 +92,12 @@ function doseDiff(a, b) {
 // 附注里的方名整个遮掉：“桂枝麻黄各半汤”“即麻黄汤加白术”里的麻黄不算说到了这一味
 const maskNames = (n, names) => names.reduce((s, x) => s.split(x).join('＊'.repeat(x.length)), n);
 
-// 附注里每一味写明的剂量。剂量要紧跟在药名后面才算，中间只许有炮制括号、“剂量”、“作/为/用”和左引号：
+// 附注里每一味写明的剂量。剂量要紧跟在药名后面才算，中间只许有炮制括号、“剂量”、“作/为/用”和左引号（“‘「『）：
 // “生姜二两”“大枣作“二十枚””“作“五味子半斤””；并列的几味后跟“各”字，“各”后紧跟的剂量算到每一味：
 // “葶苈（熬）、大黄各一两”；没有“各”字的只算最后一味。“当归未载剂量”记为缺（null）。
 // 句子里别处的数字都不算：服量（“每服一两”）、方名后的剂量（“麻黄汤每服二两”）、别的药的剂量。
 // 附注先遮掉方名、剂量写法归一，再传进来。返回 Map(药名 → Set(剂量))
-const SAID = new RegExp(`^(?:剂量)?[作为用]?[“「『]?(?:(${AMOUNT})|(未载|缺))`);
+const SAID = new RegExp(`^(?:剂量)?[作为用]?[“‘「『]?(?:(${AMOUNT})|(未载|缺))`);
 function claims(note, herbs) {
   const words = [...herbs].sort((x, y) => y.length - x.length);
   const herbAt = (s) => words.find((w) => s.startsWith(w));
