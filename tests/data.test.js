@@ -101,6 +101,16 @@ test('附注照录原文的写法（“两半”“十八株”）也算写明�
   assert.deepEqual(probs(wuling), []);
 });
 
+test('剂量要紧跟在这一味后面：服量、方名后的剂量、隔着别的话的剂量都不算', () => {
+  const jiao = (n) => withRow('己椒苈黄丸', (r) => [r[0], r[1], r[2], '防己一两 椒目一两 葶苈二两（熬） 大黄二两', { n }]);
+  // “各”后紧跟的是二两；后面的“每服一两”是服量
+  assert.deepEqual(probs(jiao('方论底本葶苈、大黄各二两，每服一两。')), [['己椒苈黄丸', '大黄', '一两'], ['己椒苈黄丸', '葶苈', '一两']]);
+  // “麻黄汤每服二两”说的是另一首方
+  assert.deepEqual(probs(withNote('麻黄加术汤', '甘草剂量诸本不一，麻黄汤每服二两。')), [['麻黄加术汤', '甘草', '二两']]);
+  // 药名和剂量之间隔着别的话
+  assert.deepEqual(probs(withNote('麻黄加术汤', '甘草剂量诸本不一：方后注所据《金匮要略》作“二两”。')), [['麻黄加术汤', '甘草', '二两']]);
+});
+
 test('KNOWN 里列的跳过项过时了要报出来', () => {
   const F = win.FORMULAS.filter((r) => r[0] !== '烧裈散');
   assert.ok(undisclosed(F, win.TEXT_SHL, win.TEXT_JG).problems.some((p) => p.name === '烧裈散'));

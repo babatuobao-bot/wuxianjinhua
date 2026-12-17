@@ -89,31 +89,38 @@ function doseDiff(a, b) {
   return { diff, onlyA, onlyB };
 }
 
-// 附注里说这一味的地方：从药名起，到下一味药名或句末（。；）为止。
-// 那一本的剂量要写在这里面，借别的药的剂量不算（“甘草剂量诸本不一；方论本麻黄作“二两””不算写明了甘草）；
-// 并列的几味后面跟“各”字的，剂量是共用的（“葶苈（熬）、大黄各一两”说的也是葶苈）
-const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-function aboutHerb(n, herb, others) {
-  const alt = [...others].sort((x, y) => y.length - x.length).map(esc).join('|');
-  const list = alt && new RegExp(`^(?:（[^）]*）)?(?:[、，和及与]?(?:${alt})(?:（[^）]*）)?)+(?=各)`);
-  const out = [];
-  for (let i = n.indexOf(herb); i >= 0; i = n.indexOf(herb, i + herb.length)) {
-    let rest = n.slice(i + herb.length);
-    const m = list && rest.match(list);
-    if (m) rest = rest.slice(m[0].length);
-    let w = rest.split(/[。；]/)[0];
-    for (const o of others) {
-      const j = w.indexOf(o);
-      if (j >= 0) w = w.slice(0, j);
+// 附注里的方名整个遮掉：“桂枝麻黄各半汤”“即麻黄汤加白术”里的麻黄不算说到了这一味
+const maskNames = (n, names) => names.reduce((s, x) => s.split(x).join('＊'.repeat(x.length)), n);
+
+// 附注里每一味写明的剂量。剂量要紧跟在药名后面才算，中间只许有炮制括号、“剂量”、“作/为/用”和左引号：
+// “生姜二两”“大枣作“二十枚””“作“五味子半斤””；并列的几味后跟“各”字，“各”后紧跟的剂量算到每一味：
+// “葶苈（熬）、大黄各一两”；没有“各”字的只算最后一味。“当归未载剂量”记为缺（null）。
+// 句子里别处的数字都不算：服量（“每服一两”）、方名后的剂量（“麻黄汤每服二两”）、别的药的剂量。
+// 附注先遮掉方名、剂量写法归一，再传进来。返回 Map(药名 → Set(剂量))
+const SAID = new RegExp(`^(?:剂量)?[作为用]?[“「『]?(?:(${AMOUNT})|(未载|缺))`);
+function claims(note, herbs) {
+  const words = [...herbs].sort((x, y) => y.length - x.length);
+  const herbAt = (s) => words.find((w) => s.startsWith(w));
+  const out = new Map();
+  for (let i = 0; i < note.length; i++) {
+    const first = herbAt(note.slice(i));
+    if (!first) continue;
+    const list = [first];
+    let rest = note.slice(i + first.length).replace(/^（[^）]*）/, '');
+    for (let next; (next = herbAt(rest.replace(/^[、，和及与]/, ''))); ) {
+      list.push(next);
+      rest = rest.replace(/^[、，和及与]/, '').slice(next.length).replace(/^（[^）]*）/, '');
     }
-    out.push(normAmounts(w));
+    const each = rest.startsWith('各');
+    const m = (each ? rest.slice(1) : rest).match(SAID);
+    if (!m) continue;
+    for (const h of each ? list : list.slice(-1)) {
+      if (!out.has(h)) out.set(h, new Set());
+      out.get(h).add(m[1] || null);
+    }
   }
   return out;
 }
-// 附注里的方名整个遮掉：“桂枝麻黄各半汤”“即麻黄汤加白术”里的麻黄不算说到了这一味
-const maskNames = (n, names) => names.reduce((s, x) => s.split(x).join('＊'.repeat(x.length)), n);
-// 剂量要整个对上：“二两”不能从“十二两”“二两半”里认出来
-const sayAmount = (w, amt) => new RegExp(`(?<![一二三四五六七八九十百千廿半])${amt}(?![一二三四五六七八九十半])`).test(w);
 
 // 组成行里认不成药名、也不必在附注里说的片段，逐首写明原因。哪天对上了（比如改了勘误），这里要删掉
 const KNOWN = {
@@ -126,7 +133,7 @@ const ED = { shl: '宋本《伤寒论》', jg: '《金匮要略》', fl: '《金
 
 // 每首方的方后注所据那一本（伤寒方取宋本，只见于金匮的取 text-jingui.js 里标明的那一本），
 // 与目录组成不同、附注里又没写明的，逐条列出（problems，带 msg）：
-//   剂量不同：附注在说这一味的地方写出那一本的剂量；那一本没写剂量的，说明“缺”或“未载”；
+//   剂量不同：附注里这一味后面紧跟着那一本的剂量（见 claims）；那一本没写剂量的，写“X未载剂量”或“X缺”；
 //   只在一边有的药：附注要提到它，或者列在 KNOWN 里。
 function undisclosed(FORMULAS, TEXT_SHL, TEXT_JG) {
   const problems = [];
@@ -150,11 +157,10 @@ function undisclosed(FORMULAS, TEXT_SHL, TEXT_JG) {
     compared++;
     diffs += diff.length;
     const all = [...new Set([...parseDoses(herbs).keys(), ...diff.map((d) => d.herb), ...onlyA, ...onlyB])];
-    const n = maskNames(opt.n || '', FNAMES.filter((x) => !all.includes(x)));
+    const n = normAmounts(maskNames(opt.n || '', FNAMES.filter((x) => !all.includes(x))));
+    const said = claims(n, all);
     for (const d of diff) {
-      const others = all.filter((h) => h !== d.herb && !h.includes(d.herb) && !d.herb.includes(h));
-      const ok = aboutHerb(n, d.herb, others).some((w) => (d.src ? sayAmount(w, d.src) : /缺|未载/.test(w)));
-      if (!ok) {
+      if (!(said.get(d.herb) || new Set()).has(d.src)) {
         problems.push({ name, ed: ED[ed], ...d, msg: `${name}：组成“${d.herb}${d.cat || '（无剂量）'}”，方后注所据${ED[ed]}作“${d.herb}${d.src || '（未载剂量）'}”，附注里没有就这一味写明` });
       }
     }
