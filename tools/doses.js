@@ -21,20 +21,23 @@ const NAME_FIX = [
   [/^黄岑$/, '黄芩'], [/^株茯苓$/, '茯苓'],   // 宋本底本：柴胡桂枝干姜汤等误作“黄岑”，五苓散衍“株”字
 ];
 const fixName = (n) => NAME_FIX.reduce((s, [re, to]) => s.replace(re, to), n.replace(PREP_TAIL, '') || n);
-const fixAmount = (a) => a && a.replace(/个/g, '枚').replace(/株/g, '铢');   // 宋本“十八株”即“十八铢”
+// 剂量的几种写法归一：“两半”即一两半，“个”即“枚”，宋本“十八株”即“十八铢”。组成行和附注都先过这一道再比
+const normAmounts = (s) => String(s || '')
+  .replace(/(^|[^一二三四五六七八九十])两半/g, '$1一两半')
+  .replace(/([一二三四五六七八九十百千廿半])个/g, '$1枚')
+  .replace(/([一二三四五六七八九十百千廿半])株/g, '$1铢');
 
 // 组成行 → Map(药名 → 剂量，没写剂量的为 null)。“各”字前面没写剂量的几味共用这一份。
 function parseDoses(line) {
   const out = new Map();
   let pend = [];
-  const segs = String(line || '').replace(IN_PAREN, '$1').replace(/（[^）]*）|\([^)]*\)/g, '')
-    .replace(/(^|[^一二三四五六七八九十])两半/g, '$1一两半')   // “干姜两半”即一两半
+  const segs = normAmounts(String(line || '').replace(IN_PAREN, '$1').replace(/（[^）]*）|\([^)]*\)/g, ''))
     .split(/[\s　，、；。]+/).filter((t) => t && !SKIP.test(t));
   for (let seg of segs) {
     while (seg) {
       const bare = pend.length && seg.match(BARE);  // 药名与剂量之间隔开了，如“甘草　二两”
       if (bare) {
-        const amt = fixAmount(bare[2]);
+        const amt = bare[2];
         for (const p of bare[1] ? pend : pend.slice(-1)) out.set(p, amt);
         pend = bare[1] ? [] : pend.slice(0, -1);
         seg = seg.slice(bare[0].length);
@@ -42,7 +45,7 @@ function parseDoses(line) {
       }
       const m = seg.match(ITEM);
       if (!m) { pend.push(fixName(seg)); break; }     // 只有药名，剂量在后面的“各”里或没写
-      const name = fixName(m[1]), amt = fixAmount(m[3]);
+      const name = fixName(m[1]), amt = m[3];
       if (m[2]) { for (const p of pend) out.set(p, amt); pend = []; }
       out.set(name, amt);
       seg = seg.slice(m[0].length);
@@ -87,19 +90,28 @@ function doseDiff(a, b) {
 }
 
 // 附注里说这一味的地方：从药名起，到下一味药名或句末（。；）为止。
-// 那一本的剂量要写在这里面，借别的药的剂量不算（“甘草剂量诸本不一；方论本麻黄作“二两””不算写明了甘草）
+// 那一本的剂量要写在这里面，借别的药的剂量不算（“甘草剂量诸本不一；方论本麻黄作“二两””不算写明了甘草）；
+// 并列的几味后面跟“各”字的，剂量是共用的（“葶苈（熬）、大黄各一两”说的也是葶苈）
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function aboutHerb(n, herb, others) {
+  const alt = [...others].sort((x, y) => y.length - x.length).map(esc).join('|');
+  const list = alt && new RegExp(`^(?:（[^）]*）)?(?:[、，和及与]?(?:${alt})(?:（[^）]*）)?)+(?=各)`);
   const out = [];
   for (let i = n.indexOf(herb); i >= 0; i = n.indexOf(herb, i + herb.length)) {
-    let w = n.slice(i + herb.length).split(/[。；]/)[0];
+    let rest = n.slice(i + herb.length);
+    const m = list && rest.match(list);
+    if (m) rest = rest.slice(m[0].length);
+    let w = rest.split(/[。；]/)[0];
     for (const o of others) {
       const j = w.indexOf(o);
       if (j >= 0) w = w.slice(0, j);
     }
-    out.push(w);
+    out.push(normAmounts(w));
   }
   return out;
 }
+// 附注里的方名整个遮掉：“桂枝麻黄各半汤”“即麻黄汤加白术”里的麻黄不算说到了这一味
+const maskNames = (n, names) => names.reduce((s, x) => s.split(x).join('＊'.repeat(x.length)), n);
 // 剂量要整个对上：“二两”不能从“十二两”“二两半”里认出来
 const sayAmount = (w, amt) => new RegExp(`(?<![一二三四五六七八九十百千廿半])${amt}(?![一二三四五六七八九十半])`).test(w);
 
@@ -120,6 +132,7 @@ function undisclosed(FORMULAS, TEXT_SHL, TEXT_JG) {
   const problems = [];
   let compared = 0, diffs = 0, known = 0;
   const jg = new Map((TEXT_JG.formulas || []).map((f) => [f.name, f]));
+  const FNAMES = [...new Set(FORMULAS.flatMap((r) => [r[0], ...((r[4] && r[4].a) || [])]))].sort((x, y) => y.length - x.length);
   const seen = new Set();
   for (const r of FORMULAS) {
     const [name, src, , herbs, opt = {}] = r;
@@ -136,8 +149,8 @@ function undisclosed(FORMULAS, TEXT_SHL, TEXT_JG) {
     const { diff, onlyA, onlyB } = doseDiff(herbs, t.herbs);
     compared++;
     diffs += diff.length;
-    const n = opt.n || '';
     const all = [...new Set([...parseDoses(herbs).keys(), ...diff.map((d) => d.herb), ...onlyA, ...onlyB])];
+    const n = maskNames(opt.n || '', FNAMES.filter((x) => !all.includes(x)));
     for (const d of diff) {
       const others = all.filter((h) => h !== d.herb && !h.includes(d.herb) && !d.herb.includes(h));
       const ok = aboutHerb(n, d.herb, others).some((w) => (d.src ? sayAmount(w, d.src) : /缺|未载/.test(w)));

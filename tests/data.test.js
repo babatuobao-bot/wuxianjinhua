@@ -78,6 +78,29 @@ test('附注要就这一味写明剂量，借别的药的剂量不算', () => {
   assert.deepEqual(probs(withNote('赤小豆当归散', '当归据方论本作三两；赤小豆底本未载浸法。')), [['赤小豆当归散', '当归', null]]);
 });
 
+test('附注里方名中的药名不算说到了这一味', () => {
+  // 宋本桂枝加葛根汤多“麻黄三两”：附注只提“桂枝麻黄各半汤”，不算说明了麻黄
+  assert.deepEqual(probs(withNote('桂枝加葛根汤', '此证与桂枝麻黄各半汤不同。')), [['桂枝加葛根汤', '麻黄', null]]);
+  // 剂量也一样：“甘草汤”里的甘草不算
+  assert.deepEqual(probs(withNote('麻黄加术汤', '与甘草汤作“二两”不同。')), [['麻黄加术汤', '甘草', '二两']]);
+});
+
+test('附注里并列的几味后跟“各”字，剂量算到每一味', () => {
+  const jiao = (n) => withRow('己椒苈黄丸', (r) => [r[0], r[1], r[2], '防己一两 椒目一两 葶苈二两（熬） 大黄二两', { n }]);
+  assert.deepEqual(probs(jiao('方论底本葶苈、大黄各一两，目录所据本各二两。')), []);
+  assert.deepEqual(probs(jiao('方论底本葶苈（熬）大黄各一两。')), []);
+  // 没有“各”字就不共用
+  assert.deepEqual(probs(jiao('方论底本葶苈、大黄一两。')), [['己椒苈黄丸', '葶苈', '一两']]);
+});
+
+test('附注照录原文的写法（“两半”“十八株”）也算写明，别的剂量不算', () => {
+  const sini = (n) => withRow('四逆加人参汤', (r) => [r[0], r[1], r[2], r[3].replace('干姜一两半', '干姜三两'), { n }]);
+  assert.deepEqual(probs(sini('宋本干姜作“两半”，目录据另一版本作三两。')), []);
+  assert.deepEqual(probs(sini('宋本干姜作“二两半”。')), [['四逆加人参汤', '干姜', '一两半']]);
+  const wuling = withRow('五苓散', (r) => [r[0], r[1], r[2], r[3].replace('白术十八铢', '白术一两'), { n: '宋本白术作“十八株”。' }]);
+  assert.deepEqual(probs(wuling), []);
+});
+
 test('KNOWN 里列的跳过项过时了要报出来', () => {
   const F = win.FORMULAS.filter((r) => r[0] !== '烧裈散');
   assert.ok(undisclosed(F, win.TEXT_SHL, win.TEXT_JG).problems.some((p) => p.name === '烧裈散'));
