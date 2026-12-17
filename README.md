@@ -74,14 +74,14 @@ tools/                  原文整理与数据核对脚本，tools/source/ 是维
 需要 Node.js 18 或更新版本。
 
 ```bash
-node --test tests/engine.test.js tests/yunqi.test.js tests/app.test.js
+node --test tests/engine.test.js tests/yunqi.test.js tests/app.test.js tests/data.test.js
 ```
 
 ```bash
 node tools/verify.js
 ```
 
-`verify.js` 逐项核对数据：方证引用的症状、方剂、条文都存在；每个带出处的症状，所引条文里确实写着它；同一方证的两项症状不能是同一症状或上下位关系（否则选一个症状就算具备两项）；伤寒论方和金匮方的药味数与方后注“上/右 X 味”一致。
+`verify.js` 逐项核对数据：方证引用的症状、方剂、条文都存在；每个带出处的症状，所引条文里确实写着它；同一方证的两项症状不能是同一症状或上下位关系（否则选一个症状就算具备两项）；伤寒论方和金匮方的药味数与方后注“上/右 X 味”一致；方后注所据那一本的组成剂量与本站组成不同的（如越婢加术汤，第五篇附方作“生姜二两”），附注里写明了那一本的读法（`tools/doses.js` 逐味比对）。
 
 原文数据由 `tools/build_text.py` 从 `tools/source/` 的维基文库底本生成，繁转简用的是 macOS 自带的转换，所以只能在 macOS 上运行：
 

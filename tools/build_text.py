@@ -388,7 +388,7 @@ def parse_fanglun_formulas(report):
         elif not re.match(r"^(上|右)", prep):
             prep = ""
         prev = [fix_fl(clean_wiki(t.strip())) for t in lines[max(0, i - 15):i] if t.strip()][::-1]
-        blocks.append({"name": fix_fl(m.group(1)), "prep": prep, "prev": prev})
+        blocks.append({"name": fix_fl(m.group(1)), "herbs": herbs, "prep": prep, "prev": prev})
     if n_wei:
         report.append(f"[勘误] 金匮方论本：方后注里“X昧”改“X味”{n_wei} 处")
     return blocks
@@ -436,7 +436,7 @@ def jingui_preps(jformulas, jchapters, report):
         got = None
         f = next((f for n in names for f in primary.get(n, []) if ok(f["prep"])), None)
         if f:
-            got = {"name": name, "after": f["after"], "prep": f["prep"], "ed": "jg"}
+            got = {"name": name, "after": f["after"], "herbs": f["herbs"], "prep": f["prep"], "ed": "jg"}
             if base_name(f["name"]) != base_name(name):
                 got["as"] = base_name(f["name"])          # 原书方名的写法
             # 附方的方剂块前面那段条文讲的是别的方：不挂在那一段上，改注所在的篇
@@ -447,7 +447,8 @@ def jingui_preps(jformulas, jchapters, report):
                 fallback.append(name)
             b = next((b for n in names for b in fl.get(n, []) if ok(b["prep"])), None)
             if b:
-                got = {"name": name, "after": para_of(b["prev"], names + [base_name(b["name"])]), "prep": b["prep"], "ed": "fl"}
+                got = {"name": name, "after": para_of(b["prev"], names + [base_name(b["name"])]),
+                       "herbs": b["herbs"], "prep": b["prep"], "ed": "fl"}
                 if base_name(b["name"]) != base_name(name):
                     got["as"] = base_name(b["name"])
         if got:
@@ -457,9 +458,9 @@ def jingui_preps(jformulas, jchapters, report):
 
     # 方论本是简体本，个别字仍是繁体，与条文底本一样统一转换一次
     fl_items = [o for o in out if o["ed"] == "fl"]
-    conv = json.loads(t2s(json.dumps([[o["prep"], o.get("as", "")] for o in fl_items], ensure_ascii=False)))
-    for o, (prep, as_) in zip(fl_items, conv):
-        o["prep"] = prep
+    conv = json.loads(t2s(json.dumps([[o["herbs"], o["prep"], o.get("as", "")] for o in fl_items], ensure_ascii=False)))
+    for o, (herbs, prep, as_) in zip(fl_items, conv):
+        o["herbs"], o["prep"] = herbs, prep
         if as_:
             o["as"] = as_
     for name, ed, old, new, why in ERRATA_JG_PREP:
@@ -567,7 +568,8 @@ def main():
         "formulas": jfang,
     }, "《金匮要略》第一至二十二篇条文，以及金匮方的方后注。底本：维基文库《金匱要略》，CC BY-SA 4.0。\n"
        "// 方后注（formulas）先取《金匱要略》，缺的据《金匱要略方論》补（ed: jg / fl）；方剂组成见 data/formulas.js。\n"
-       "// after 是方后注所附的条文；取自附方的不挂条文（after: null），fu 是附方所在的篇；as 是原书方名的写法。")
+       "// after 是方后注所附的条文；取自附方的不挂条文（after: null），fu 是附方所在的篇；as 是原书方名的写法。\n"
+       "// herbs 是同一本里这首方的组成行，用来核对剂量：与 formulas.js 不同处要在那边的附注里说明（tools/doses.js）。")
     n = sum(len(c["paras"]) for c in jchapters)
     report.append(f"[金匮] {len(jchapters)} 篇，条文 {n} 段（方剂行 {len(jformulas)} 处已从条文中剔除）")
     report.append("[金匮] 不在 GB2312 内的字：" + " ".join(f"{c}×{k}" for c, k in nongb(json.dumps(jchapters, ensure_ascii=False))[:40]))

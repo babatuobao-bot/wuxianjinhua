@@ -39,13 +39,20 @@ test('越婢汤：方后注“恶风者加附子一枚”，提示附子并注�
   assert.ok(!herbsOf(h).includes('附子'));
 });
 
+test('小青龙汤：方后注“加荛花”提示荛花并注明见方后注，不列进组成，也不当成芫花', () => {
+  const h = block('小青龙汤');
+  assert.deepEqual(toxList(h).find(([k]) => k === '荛花'), ['荛花', '（见方后注）']);
+  assert.ok(!herbsOf(h).includes('荛花'));
+  assert.ok(!toxList(h).some(([k]) => k === '芫花'));
+});
+
 const ADDED = [
   ['越婢加术汤', ['附子']],
   ['防己黄芪汤', ['麻黄', '细辛']],
   ['厚朴七物汤', ['半夏']],
   ['己椒苈黄丸', ['芒硝']],
   ['竹叶汤', ['半夏']],
-  ['小青龙汤', ['附子', '杏仁']],
+  ['小青龙汤', ['附子', '杏仁', '荛花']],
   ['大柴胡汤', ['大黄']],
   ['大陷胸丸', ['甘遂']],
   ['四逆散', ['附子']],
@@ -95,6 +102,14 @@ test('越婢加术汤的方后注取自第五篇附方，不挂在前面讲乌�
   assert.equal(pr.fu, 5);
   assert.ok(pr.prep.startsWith('上六味'));
   assert.match(block('越婢加术汤'), /见第五篇（[^）]+）附方/);
+});
+
+test('越婢加术汤：组成与第五篇附方剂量不同（生姜三两、二两），附注紧接方后注写明', () => {
+  const h = block('越婢加术汤');
+  assert.ok(herbsOf(h).includes('生姜三两'));
+  const i = h.indexOf('<b>方后注</b>'), j = h.indexOf('<b>附注</b>');
+  assert.ok(i >= 0 && j > i, '附注应在方后注之后');
+  assert.match(h.slice(j), /第五篇附方作“生姜二两”/);
 });
 
 test('取自方论本的方后注注明出处', () => {
