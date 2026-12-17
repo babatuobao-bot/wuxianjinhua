@@ -11,7 +11,7 @@
 | 页面 | 内容 |
 | --- | --- |
 | 辨证 | 向导按“一问寒热二问汗”的次序提问，候选方证随答随变；熟悉症状也可以直接勾选。每个候选方证都列出主症对照、禁忌、加减、鉴别、方药和原文。 |
-| 方剂 | 185 首方的组成、剂量和煎服法，照录原文；有毒或需慎用的药单独提示。 |
+| 方剂 | 185 首方的组成、剂量和煎服法，照录原文：伤寒方的方后注取宋本，金匮方取《金匮要略》，缺的据《金匮要略方论》补。有毒或需慎用的药单独提示。 |
 | 原文 | 宋本《伤寒论》398 条、《金匮要略》前二十二篇。方名可以点开，全文可检索，每一条都有自己的链接。 |
 | 五运六气 | 按年份推算岁运、司天在泉和六步主客气；也可按出生日期查看，附《素问》相关原文。 |
 | 说明 | 计分方法、原文来源、剂量与古今药名对照。 |
@@ -63,7 +63,7 @@ assets/js/page-*.js     辨证（bz）、方剂与原文（lib）、五运六气
 data/features.js        症状、分组、互斥关系、六经提纲
 data/formulas.js        方剂组成与药物提示
 data/patterns.js        方证：主症、兼症、禁忌、加减、鉴别、出处
-data/text-*.js          伤寒论、金匮要略原文（由 tools/build_text.py 生成）
+data/text-*.js          伤寒论、金匮要略原文和方后注（由 tools/build_text.py 生成）
 data/yunqi-data.js      五运六气所引《素问》原文与推演文字
 tests/                  引擎与五运六气的测试
 tools/                  原文整理与数据核对脚本，tools/source/ 是维基文库底本
@@ -81,7 +81,7 @@ node --test tests/engine.test.js tests/yunqi.test.js
 node tools/verify.js
 ```
 
-`verify.js` 逐项核对数据：方证引用的症状、方剂、条文都存在；每个带出处的症状，所引条文里确实写着它；伤寒论方的药味数与原文“上 X 味”一致。
+`verify.js` 逐项核对数据：方证引用的症状、方剂、条文都存在；每个带出处的症状，所引条文里确实写着它；同一方证的两项症状不能是同一症状或上下位关系（否则选一个症状就算具备两项）；伤寒论方和金匮方的药味数与方后注“上/右 X 味”一致。
 
 原文数据由 `tools/build_text.py` 从 `tools/source/` 的维基文库底本生成，繁转简用的是 macOS 自带的转换，所以只能在 macOS 上运行：
 
@@ -106,7 +106,7 @@ python3 tools/build_text.py --check
 | 原文 | 来源 |
 | --- | --- |
 | 《伤寒论》宋本（明赵开美刻本） | 维基文库《傷寒論》，[修订版本 2607901](https://zh.wikisource.org/w/index.php?title=%E5%82%B7%E5%AF%92%E8%AB%96&oldid=2607901) |
-| 《金匮要略》 | 维基文库《金匱要略》，[修订版本 2598887](https://zh.wikisource.org/w/index.php?title=%E9%87%91%E5%8C%B1%E8%A6%81%E7%95%A5&oldid=2598887)；方剂另参《金匱要略方論》[修订版本 2187300](https://zh.wikisource.org/w/index.php?title=%E9%87%91%E5%8C%B1%E8%A6%81%E7%95%A5%E6%96%B9%E8%AB%96&oldid=2187300) 互校 |
+| 《金匮要略》 | 维基文库《金匱要略》，[修订版本 2598887](https://zh.wikisource.org/w/index.php?title=%E9%87%91%E5%8C%B1%E8%A6%81%E7%95%A5&oldid=2598887)；方剂组成另参《金匱要略方論》[修订版本 2187300](https://zh.wikisource.org/w/index.php?title=%E9%87%91%E5%8C%B1%E8%A6%81%E7%95%A5%E6%96%B9%E8%AB%96&oldid=2187300) 互校，前一本缺的方后注据它补上（识别错字按勘误表改正，见 `tools/build_text.py`） |
 | 《黄帝内经·素问》 | 维基文库《黃帝內經·素問》，五运六气所引逐句核对 |
 
 维基文库的文字依 [知识共享 署名—相同方式共享 4.0（CC BY-SA 4.0）](https://creativecommons.org/licenses/by-sa/4.0/deed.zh-hans) 使用，本项目已将其由繁体转为简体，并按通行本改正了个别明显的笔误（在相应方剂的附注里说明）。因此 `data/` 与 `tools/source/` 下据原文整理的数据，同样依 CC BY-SA 4.0 提供。

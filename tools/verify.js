@@ -54,12 +54,14 @@ for (const l of LIUJING) for (const id of Object.keys(l.f)) if (!FEAT.has(id)) e
 const ART = new Map(TEXT_SHL.articles.map((a) => [a.n, a.text]));
 const PARA = new Map();
 for (const c of TEXT_JG.chapters) for (const p of c.paras) PARA.set(p.id, p.text);
-// 方后注：伤寒论方取原文方后注（含“附加减法”等同名条目），金匮方取 formulas.js 的煎服要点
+// 方后注：伤寒论方取原文方后注（含“附加减法”等同名条目），金匮方取 text-jingui.js 整理的方后注，
+// 以及 formulas.js 的煎服要点
 const PREP = new Map();
 for (const f of TEXT_SHL.formulas) {
   const base = f.name.replace(/方?（[^）]*）$/, '');
   PREP.set(base, (PREP.get(base) || '') + '\n' + f.prep);
 }
+for (const f of TEXT_JG.formulas || []) PREP.set(f.name, (PREP.get(f.name) || '') + '\n' + f.prep);
 for (const r of FORMULAS) if (r[4] && r[4].p) PREP.set(r[0], (PREP.get(r[0]) || '') + '\n' + r[4].p);
 
 // ── 方剂 ──
@@ -103,6 +105,29 @@ for (const r of FORMULAS) {
   checkedCount++;
   if (n !== cnNum(m[1])) err(`${name}：组成 ${n} 味，原文“上${m[1]}味”`);
 }
+
+// 金匮方的方后注：只给只见于金匮、又没有手写煎服要点的方；写了“上/右 X 味”的必须与组成相符
+const jgPrep = { jg: 0, fl: 0 };
+const JG_PREP = new Set();
+for (const f of TEXT_JG.formulas || []) {
+  const r = FORMULAS.find((x) => x[0] === f.name);
+  if (!r) { err(`金匮方后注 ${f.name} 不在 formulas.js 里`); continue; }
+  if (r[1] !== 'j') err(`金匮方后注 ${f.name} 不是只见于金匮的方（出处 ${r[1]}），应取伤寒论方后注`);
+  if (r[4] && r[4].p) err(`金匮方后注 ${f.name} 与 formulas.js 的煎服要点重复`);
+  if (JG_PREP.has(f.name)) err(`金匮方后注 ${f.name} 重复`);
+  JG_PREP.add(f.name);
+  if (!['jg', 'fl'].includes(f.ed)) err(`金匮方后注 ${f.name} 的底本标记应为 jg 或 fl`);
+  else jgPrep[f.ed]++;
+  if (f.after !== null && !PARA.has(f.after)) err(`金匮方后注 ${f.name} 所附条文 ${f.after} 不存在`);
+  const m = (f.prep || '').match(/^[上右]([一二三四五六七八九十]+)味/);
+  if (!f.prep) err(`金匮方后注 ${f.name} 为空`);
+  else if (m && !HERB_COUNT_EXCEPTIONS[f.name] && cnNum(m[1]) !== r[3].trim().split(/\s+/).length) {
+    err(`${f.name}：组成 ${r[3].trim().split(/\s+/).length} 味，方后注“${f.prep.slice(0, 4)}”`);
+  }
+  if (/[■□�～]/.test(f.prep)) err(`金匮方后注 ${f.name} 里有缺字或乱码：${f.prep}`);
+}
+const jgNoPrep = FORMULAS.filter((r) => r[1] === 'j' && !(r[4] && r[4].p) && !JG_PREP.has(r[0]));
+for (const r of jgNoPrep) if (!(r[4] && r[4].n && r[4].n.includes('煎服法同'))) warn(`金匮方 ${r[0]} 没有方后注，附注里也没有说明煎服法`);
 
 // 药物提示
 const allHerbs = FORMULAS.map((r) => r[3]).join(' ');
@@ -182,19 +207,29 @@ for (const p of PATTERNS) {
     if (!txt) err(`${at} 加减缺少说明`);
     if (to !== undefined && !refExists(to)) err(`${at} 加减转用的 ${to} 不存在`);
   }
-  // 一致性：同一种表现里的主症不能互相矛盾；兼症不该与主症互斥；排除症状不能是主症本身
+  // 一致性：同一种表现里的主症不能互相矛盾；兼症不该与主症互斥；排除症状不能是主症本身。
+  // 两项之间也不能是同一症状或上下位关系：选了下位症状就具备其上位症状，一个症状会同时满足两项，
+  // 让“至少两项主症具备”的门槛形同虚设。要接受更具体的写法，请写进同一项的“其一即可”。
+  const rel = (xs, ys) => xs.some((a) => ys.some((b) => line(a).has(b)));
+  const arr = (f) => (Array.isArray(f) ? f : [f]);
   for (const s of sets) {
-    const zs = (s.z || []).map(([f]) => (Array.isArray(f) ? f : [f]));
+    const zs = (s.z || []).map(([f]) => arr(f));
     for (let i = 0; i < zs.length; i++) {
       for (let j = i + 1; j < zs.length; j++) {
         if (zs[i].every((a) => zs[j].every((b) => conflict(a, b)))) err(`${at} 主症 ${zs[i]} 与 ${zs[j]} 互相矛盾`);
+        if (rel(zs[i], zs[j])) err(`${at} 主症 ${zs[i]} 与 ${zs[j]} 相同或有上下位关系（选一个症状就算具备两项）`);
       }
       for (const [f] of p.jian || []) {
-        const fs_ = Array.isArray(f) ? f : [f];
+        const fs_ = arr(f);
         if (fs_.every((a) => zs[i].every((b) => conflict(a, b)))) warn(`${at} 兼症 ${fs_} 与主症 ${zs[i]} 互斥（选了兼症，主症就算矛盾）`);
+        if (rel(fs_, zs[i])) err(`${at} 兼症 ${fs_} 与主症 ${zs[i]} 相同或有上下位关系（选一个症状就同时算主症和兼症）`);
       }
       for (const [f] of p.ex || []) if (zs[i].some((b) => line(b).has(f))) err(`${at} 排除症状 ${f} 与主症 ${zs[i]} 相同或有上下位关系`);
     }
+  }
+  const js = (p.jian || []).map(([f]) => arr(f));
+  for (let i = 0; i < js.length; i++) {
+    for (let j = i + 1; j < js.length; j++) if (rel(js[i], js[j])) err(`${at} 兼症 ${js[i]} 与 ${js[j]} 相同或有上下位关系`);
   }
   if (p.dan) {
     const zf = new Set(sets.flatMap((s) => s.z.flatMap(([f]) => (Array.isArray(f) ? f : [f]))));
@@ -213,6 +248,7 @@ for (const f of FEAT.values()) if (!used.has(f.id) && !f.normal && !Object.value
 
 // ── 报告 ──
 console.log(`方剂 ${FORMULAS.length} 首（伤寒论方药味数核对 ${checkedCount} 首）；方证 ${stats.pattern} 个（伤寒 ${stats.s}、金匮 ${stats.j}）`);
+console.log(`金匮方后注 ${JG_PREP.size} 首（取自《金匮要略》${jgPrep.jg}、《金匮要略方论》${jgPrep.fl}）；另有 ${jgNoPrep.length} 首在附注里说明煎服法同某方`);
 console.log(`症状出处：原文 ${stats.cite} 处，方后注 ${stats.prep} 处，推断 ${stats.infer} 处`);
 for (const w of warns) console.log('提示：' + w);
 for (const e of errors) console.log('错误：' + e);

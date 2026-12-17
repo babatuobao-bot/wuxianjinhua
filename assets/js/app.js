@@ -34,6 +34,13 @@
     for (const n of [fm.name, ...fm.alias]) if (PREP.has(n)) return PREP.get(n);
     return null;
   }
+  // 金匮方的方后注：先取《金匮要略》，缺的据《金匮要略方论》补（ed: 'fl'），由 tools/build_text.py 整理
+  const JG_PREP = new Map((W.TEXT_JG.formulas || []).map((f) => [f.name, f]));
+  // 方后注：伤寒方（含两书都载的）取宋本，只见于金匮的取金匮底本
+  function fangPrep(fm) {
+    if (!fm) return null;
+    return fm.src.includes('s') ? shlPrep(fm) : JG_PREP.get(fm.name) || null;
+  }
   const FORMS = [...new Set(E.formulas.map((r) => E.formula(r[0])))];
 
   // ── 出处 ──
@@ -45,7 +52,7 @@
     }
     if (String(c).startsWith('f:')) {
       const fm = E.formula(c.slice(2));
-      const pr = shlPrep(fm);
+      const pr = fangPrep(fm);
       return { kind: 'f', label: '方后注', href: '#/fang/' + enc(fm ? fm.name : c.slice(2)), title: c.slice(2) + ' 方后注', text: pr ? pr.prep : (fm && fm.prep) || '' };
     }
     const p = JG.get(c);
@@ -151,18 +158,22 @@
       const title = tox.length ? ` title="${esc(tox.map((k) => k + '：' + W.HERB_NOTES[k]).join('\n'))}"` : '';
       return `<span class="herb${tox.length ? ' tox' : ''}"${title}>${esc(main)}${paren ? `<i>${esc(paren)}</i>` : ''}</span>`;
     }).join('');
-    const pr = shlPrep(fm);
+    const pr = fangPrep(fm);
     const prep = pr ? pr.prep : fm.prep;
     const name = opts.link === false ? `<b>${esc(fm.name)}</b>` : `<a href="#/fang/${enc(fm.name)}">${esc(fm.name)}</a>`;
     let h = `<div class="fang"><div class="fang-h">${name} ${srcTags(fm.src)}${fm.alias.length ? ` <small>又作 ${esc(fm.alias.join('、'))}</small>` : ''}</div>`;
     h += `<div class="herbs">${herbs}</div>`;
-    if (prep) h += `<p class="prep"><b>${pr ? '方后注' : '煎服'}</b>　${esc(prep)}${pr ? ' ' + cite(pr.after) : ''}</p>`;
+    if (prep) {
+      // 出处：所附条文；取自《金匮要略方论》的另行注明
+      const src = !pr ? '' : (pr.after ? ' ' + cite(pr.after) : '') + (pr.ed === 'fl' ? ' <small class="muted">据《金匮要略方论》</small>' : '');
+      h += `<p class="prep"><b>${pr ? '方后注' : '煎服'}</b>　${esc(prep)}${src}</p>`;
+    }
     if (fm.note) h += `<p class="prep"><b>附注</b>　${esc(fm.note)}</p>`;
     if (toxHit.size) h += `<ul class="tox-notes">${[...toxHit].map((k) => `<li><b>${esc(k)}</b>：${esc(W.HERB_NOTES[k])}</li>`).join('')}</ul>`;
     return h + '</div>';
   }
   function glossaryFor(fm) {
-    const text = fm ? fm.herbs + (shlPrep(fm) || {}).prep + fm.prep : null;
+    const text = fm ? fm.herbs + (fangPrep(fm) || {}).prep + fm.prep : null;
     const rows = GLOSSARY.filter(([k]) => !text || text.includes(k));
     if (!rows.length) return '';
     return `<dl class="glossary">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`;
@@ -327,6 +338,7 @@
   route('about', (main) => {
     const S = W.TEXT_SHL.source;
     const J = W.TEXT_JG.source;
+    const F = W.TEXT_JG.fanglun;
     main.innerHTML = `
       <div class="page-title"><h1>说明</h1><p>这个网站是怎样把症状和方证联系起来的，以及原文和数据的来源。</p></div>
       <div class="prose">
@@ -351,10 +363,10 @@
         <h2>原文与数据来源</h2>
         <ul>
           <li>《伤寒论》：${esc(S.site)}《${esc(S.title)}》，${esc(W.TEXT_SHL.edition)}，<a href="${esc(S.url)}" rel="noopener">修订版本 ${esc(S.revid)}</a>。</li>
-          <li>《金匮要略》：${esc(J.site)}《${esc(J.title)}》，<a href="${esc(J.url)}" rel="noopener">修订版本 ${esc(J.revid)}</a>；方剂组成另参维基文库《金匱要略方論》互校。</li>
+          <li>《金匮要略》：${esc(J.site)}《${esc(J.title)}》，<a href="${esc(J.url)}" rel="noopener">修订版本 ${esc(J.revid)}</a>；方剂组成另参${esc(F.site)}《${esc(F.title)}》（<a href="${esc(F.url)}" rel="noopener">修订版本 ${esc(F.revid)}</a>）互校，前一本缺的方后注也据它补上。</li>
           <li>五运六气所引《素问》：维基文库《黃帝內經·素問》，逐句核对。</li>
         </ul>
-        <p>以上原文依 <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.zh-hans" rel="noopener">知识共享 署名—相同方式共享 4.0（CC BY-SA 4.0）</a> 使用，已由繁体转为简体，并按通行本改正了个别明显的笔误（在相应方剂的附注里说明）。据原文整理的方证、方剂数据同样依 CC BY-SA 4.0 提供。</p>
+        <p>以上原文依 <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.zh-hans" rel="noopener">知识共享 署名—相同方式共享 4.0（CC BY-SA 4.0）</a> 使用，已由繁体转为简体，并按通行本改正了个别明显的笔误（方剂组成的改动在相应方剂的附注里说明，方后注的改动列在 tools/build_text.py 的勘误表里）。据原文整理的方证、方剂数据同样依 CC BY-SA 4.0 提供。</p>
 
         <h2>剂量与药名</h2>
         <p>${esc(DOSE_NOTE)}</p>
@@ -377,7 +389,7 @@
 
   W.App = {
     E, esc, enc, $, $$, asArr, BOOK, BOOK_SHORT, cnNum, SHL, JG, SHL_FANG, FORMS, GLOSSARY, DOSE_NOTE,
-    citeOf, cite, linkFang, mentions, artItem, srcTags, fangBlock, glossaryFor, shlPrep, toast, route,
+    citeOf, cite, linkFang, mentions, artItem, srcTags, fangBlock, glossaryFor, shlPrep, fangPrep, toast, route,
   };
   document.addEventListener('DOMContentLoaded', () => render(false));
 })();

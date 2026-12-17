@@ -267,3 +267,34 @@ test('互斥关系传给下位：选了“结胸”，要求“心下痞硬”�
   assert.equal(it.st, 'contra');
   assert.deepEqual(it.by, ['jiexiong']);
 });
+
+test('第 149 条：柴胡证误下成痞，宜半夏泻心汤，小柴胡汤记禁忌', () => {
+  const pi = E.score(['ou', 'danre', 'xia_hou', 'xinxiapi'], []);
+  assert.equal(pi[0].id, 'banxia_xiexin');
+  assert.equal(pi[0].level, 'qihe');
+  const xc = find(pi, 'xiaochaihu');
+  assert.notEqual(xc.level, 'qihe');
+  assert.ok(xc.ex.some((e) => e.f === 'xinxiapi' && e.cite === 149));
+  // “柴胡证仍在者，复与柴胡汤”：没有心下痞，仍是小柴胡汤
+  const still = E.score(['ou', 'danre', 'xia_hou'], []);
+  assert.equal(still[0].id, 'xiaochaihu');
+  assert.equal(still[0].level, 'qihe');
+  // 满而硬痛为结胸：小柴胡汤同样记禁忌
+  const xj = find(E.score(['ou', 'danre', 'xia_hou', 'jiexiong'], []), 'xiaochaihu');
+  assert.notEqual(xj.level, 'qihe');
+  assert.ok(xj.ex.some((e) => e.f === 'jiexiong'));
+});
+
+test('一个症状不能同时满足两项：只选一个症状，任何方证都不到“契合”', () => {
+  const hits = [];
+  for (const g of E.groups) {
+    for (const [id] of g.items) {
+      for (const r of E.score([id], [])) if (r.level === 'qihe') hits.push(`${id} → ${r.id}`);
+    }
+  }
+  assert.deepEqual(hits, []);
+  // 当归生姜羊肉汤证（金匮 10.19）：只选“腹中急痛”不够，腹痛或腹中急痛加胁痛才契合
+  assert.notEqual(find(E.score(['jitong'], []), 'dangguishengjiang').level, 'qihe');
+  assert.equal(top(['futong', 'xiongxie'])[0].id, 'dangguishengjiang');
+  assert.equal(find(top(['jitong', 'xiongxie']), 'dangguishengjiang').level, 'qihe');
+});
