@@ -34,8 +34,10 @@
     for (const n of [fm.name, ...fm.alias]) if (PREP.has(n)) return PREP.get(n);
     return null;
   }
-  // 金匮方的方后注：先取《金匮要略》，缺的据《金匮要略方论》补（ed: 'fl'），由 tools/build_text.py 整理
+  // 金匮方的方后注：先取《金匮要略》，缺的据《金匮要略方论》补（ed: 'fl'），由 tools/build_text.py 整理；
+  // 取自附方的不挂条文，fu 是所在的篇
   const JG_PREP = new Map((W.TEXT_JG.formulas || []).map((f) => [f.name, f]));
+  const JG_CH = new Map(W.TEXT_JG.chapters.map((c) => [c.no, c.name]));
   // 方后注：伤寒方（含两书都载的）取宋本，只见于金匮的取金匮底本
   function fangPrep(fm) {
     if (!fm) return null;
@@ -111,6 +113,22 @@
 
   // ── 方剂 ──
   const TOX = Object.keys(W.HERB_NOTES || {});
+  const FANG_NAMES = [...new Set(E.formulas.flatMap((r) => [r[0], ...((r[4] && r[4].a) || [])]))];
+  // 方后注里加用、组成里没有的毒药，如越婢汤“恶风者加附子一枚”、大陷胸丸“别捣甘遂末一钱匕”。
+  // 只认“加、内、纳、捣”之后的药名；谈别的方的句子不算（生姜泻心汤“附子泻心汤，本云：加附子”），
+  // 比喻、煮法里提到的也不算（茵陈蒿汤“尿如皂荚汁状”，桂枝加葛根汤“先煮麻黄”）。
+  function prepTox(fm, prep) {
+    if (!fm || !prep) return [];
+    const own = [fm.name, ...fm.alias];
+    const hit = new Set();
+    for (const cl of prep.split(/[。；\n]/)) {
+      const rest = own.reduce((s, n) => s.split(n).join(''), cl);
+      if (FANG_NAMES.some((n) => rest.includes(n))) continue;
+      const v = rest.search(/[加内纳捣]/);
+      if (v >= 0) for (const k of TOX) if (rest.slice(v).includes(k)) hit.add(k);
+    }
+    return TOX.filter((k) => hit.has(k) && !fm.herbs.includes(k));
+  }
   // 古今药名：只列名称不同、容易误解的
   const GLOSSARY = [
     ['川芎', '原文作“芎藭”，今通称川芎'],
@@ -164,12 +182,17 @@
     let h = `<div class="fang"><div class="fang-h">${name} ${srcTags(fm.src)}${fm.alias.length ? ` <small>又作 ${esc(fm.alias.join('、'))}</small>` : ''}</div>`;
     h += `<div class="herbs">${herbs}</div>`;
     if (prep) {
-      // 出处：所附条文；取自《金匮要略方论》的另行注明
-      const src = !pr ? '' : (pr.after ? ' ' + cite(pr.after) : '') + (pr.ed === 'fl' ? ' <small class="muted">据《金匮要略方论》</small>' : '');
+      // 出处：所附条文，或附方所在的篇；取自《金匮要略方论》的另行注明
+      let src = '';
+      if (pr && pr.after) src += ' ' + cite(pr.after);
+      if (pr && pr.fu) src += ` <small class="muted">见第${cnNum(pr.fu)}篇（${esc(JG_CH.get(pr.fu) || '')}）附方</small>`;
+      if (pr && pr.ed === 'fl') src += ' <small class="muted">据《金匮要略方论》</small>';
       h += `<p class="prep"><b>${pr ? '方后注' : '煎服'}</b>　${esc(prep)}${src}</p>`;
     }
     if (fm.note) h += `<p class="prep"><b>附注</b>　${esc(fm.note)}</p>`;
-    if (toxHit.size) h += `<ul class="tox-notes">${[...toxHit].map((k) => `<li><b>${esc(k)}</b>：${esc(W.HERB_NOTES[k])}</li>`).join('')}</ul>`;
+    // 组成里的毒药在前；方后注加用的随后，注明出处，不当作组成
+    const tox = [...[...toxHit].map((k) => [k, '']), ...prepTox(fm, prep).map((k) => [k, '（见方后注）'])];
+    if (tox.length) h += `<ul class="tox-notes">${tox.map(([k, why]) => `<li><b>${esc(k)}</b>${why}：${esc(W.HERB_NOTES[k])}</li>`).join('')}</ul>`;
     return h + '</div>';
   }
   function glossaryFor(fm) {
@@ -389,7 +412,7 @@
 
   W.App = {
     E, esc, enc, $, $$, asArr, BOOK, BOOK_SHORT, cnNum, SHL, JG, SHL_FANG, FORMS, GLOSSARY, DOSE_NOTE,
-    citeOf, cite, linkFang, mentions, artItem, srcTags, fangBlock, glossaryFor, shlPrep, fangPrep, toast, route,
+    citeOf, cite, linkFang, mentions, artItem, srcTags, fangBlock, glossaryFor, shlPrep, fangPrep, prepTox, toast, route,
   };
   document.addEventListener('DOMContentLoaded', () => render(false));
 })();

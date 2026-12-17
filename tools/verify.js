@@ -118,7 +118,12 @@ for (const f of TEXT_JG.formulas || []) {
   JG_PREP.add(f.name);
   if (!['jg', 'fl'].includes(f.ed)) err(`金匮方后注 ${f.name} 的底本标记应为 jg 或 fl`);
   else jgPrep[f.ed]++;
-  if (f.after !== null && !PARA.has(f.after)) err(`金匮方后注 ${f.name} 所附条文 ${f.after} 不存在`);
+  // 所附条文必须存在，并且确实提到这首方（方名、别名，或原书的写法 as）；附方不挂条文，要注明所在的篇
+  const said = [f.name, ...((r[4] && r[4].a) || []), ...(f.as ? [f.as] : [])];
+  if (f.after === null) {
+    if (!TEXT_JG.chapters.some((c) => c.no === f.fu)) err(`金匮方后注 ${f.name} 没挂条文，也没注明所在的篇（fu）`);
+  } else if (!PARA.has(f.after)) err(`金匮方后注 ${f.name} 所附条文 ${f.after} 不存在`);
+  else if (!said.some((n) => PARA.get(f.after).includes(n))) err(`金匮方后注 ${f.name} 所附条文 ${f.after} 没有提到这首方`);
   const m = (f.prep || '').match(/^[上右]([一二三四五六七八九十]+)味/);
   if (!f.prep) err(`金匮方后注 ${f.name} 为空`);
   else if (m && !HERB_COUNT_EXCEPTIONS[f.name] && cnNum(m[1]) !== r[3].trim().split(/\s+/).length) {
@@ -248,7 +253,8 @@ for (const f of FEAT.values()) if (!used.has(f.id) && !f.normal && !Object.value
 
 // ── 报告 ──
 console.log(`方剂 ${FORMULAS.length} 首（伤寒论方药味数核对 ${checkedCount} 首）；方证 ${stats.pattern} 个（伤寒 ${stats.s}、金匮 ${stats.j}）`);
-console.log(`金匮方后注 ${JG_PREP.size} 首（取自《金匮要略》${jgPrep.jg}、《金匮要略方论》${jgPrep.fl}）；另有 ${jgNoPrep.length} 首在附注里说明煎服法同某方`);
+console.log(`金匮方后注 ${JG_PREP.size} 首（取自《金匮要略》${jgPrep.jg}、《金匮要略方论》${jgPrep.fl}，其中附方 ${(TEXT_JG.formulas || []).filter((f) => f.fu).length}）；`
+  + `另有 ${jgNoPrep.length} 首在附注里说明煎服法同某方`);
 console.log(`症状出处：原文 ${stats.cite} 处，方后注 ${stats.prep} 处，推断 ${stats.infer} 处`);
 for (const w of warns) console.log('提示：' + w);
 for (const e of errors) console.log('错误：' + e);

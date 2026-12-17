@@ -216,8 +216,13 @@ def parse_jingui(report):
             raise SystemExit(f"[金匮] 没找到要删除的按语（{why}），底本可能已经修改")
         report.append(f"[勘误] 金匮：删除维基文库编者按语（{why}）")
     parts = re.split(r"^(==[^=\n]+==)\s*$", raw, flags=re.M)
-    header_re = re.compile(r"^(《[^》]{1,8}》)?([一-鿿]{1,14}?(?:湯|丸|散|煎|飲|酒|膏|方))方?\*?[：:](.{0,40})$")
-    chapters, formulas = [], []
+    # 方名行：方名后的说明一般不超过 40 字；带书名的附方（“《外臺》防己黃耆湯：治風水……”）说明可以更长
+    header_re = re.compile(r"^(《[^》]{1,8}》)?([一-鿿]{1,14}?(?:湯|丸|散|煎|飲|酒|膏|方))方?\*?[：:](.*)$")
+    # 单冒号缩进的方名行，如“:烏頭湯方：治腳氣疼痛……”“:《千金方》越婢加朮湯：……”，后面的说明可以很长
+    indent_head_re = re.compile(r"^:(?![:;])\s*(《[^》]{1,8}》)?([一-鿿]{1,14}?(?:湯|丸|散|煎|飲|酒|膏))(?:（[^）]*）)?方?[：:](.*)$")
+    # 任何写法的方名行，用来检查有没有漏认的方剂块
+    any_head_re = re.compile(r"^[:;\s]*(?:《[^》]{1,8}》)?(?![上右])([一-鿿]{1,14}?(?:湯|丸|散|煎|飲|酒|膏))(?:（[^）]*）)?方?[：:]")
+    chapters, formulas, missed = [], [], []
     for i in range(1, len(parts), 2):
         title = parts[i].strip("= ").strip()
         no = jingui_chapter_no(title)
@@ -240,24 +245,41 @@ def parse_jingui(report):
                        "after": paras[-1]["id"] if paras else None, "lines": [], "fu": fu}
                 formulas.append(cur)
                 continue
+            im = indent_head_re.match(line)
+            if im:
+                cur = {"name": im.group(2), "ch": no, "after": paras[-1]["id"] if paras else None,
+                       "lines": [], "fu": fu or bool(im.group(1)), "note": im.group(3).strip()}
+                formulas.append(cur)
+                continue
             if line.startswith(":"):
+                if not line.startswith("::") and any_head_re.match(line):
+                    missed.append(f"第{no}篇：{s[:30]}")
                 if cur is not None:
                     cur["lines"].append(line.lstrip(":").strip())
                 continue
+            if re.match(r"^【?附方】?[：:]?$", s):     # “附方：”是小标题，不是方名
+                cur = None
+                continue
             hm = header_re.match(s)
-            if hm and not s.endswith("主之。"):
+            if hm and not s.endswith("主之。") and (len(hm.group(3)) <= 40 or hm.group(1)):
                 cur = {"name": hm.group(2), "ch": no, "after": paras[-1]["id"] if paras else None,
                        "lines": [], "fu": fu or bool(hm.group(1)), "note": hm.group(3).strip()}
                 formulas.append(cur)
                 continue
             if cur is not None and (not cur["lines"] or re.match(r"^(右|上)[一二三四五六七八九十]+味", s) or s.startswith("（")):
+                if any_head_re.match(s):
+                    missed.append(f"第{no}篇：{s[:30]}")
                 cur["lines"].append(s)
                 continue
+            if any_head_re.match(s):
+                missed.append(f"第{no}篇：{s[:30]}")
             k += 1
             s = re.sub(r":+;", "；", s)     # 行中残留的维基缩进标记，原处是分句
             paras.append({"id": f"{no}.{k}", "k": k, "text": s})
             cur = None
         chapters.append({"no": no, "name": name, "paras": paras})
+    if missed:
+        raise SystemExit(f"[金匮] 有 {len(missed)} 行像方名标题却没认作方剂块（方后注会漏取）：\n  " + "\n  ".join(missed))
     out_f = []
     for f in formulas:
         lines = f["lines"]
@@ -298,20 +320,24 @@ def crosscheck_jingui(chapters, report):
 # 金匮方的组成以 data/formulas.js 为准，这里只给缺煎服法的金匮方补上方后注：
 # 先取《金匱要略》（条文底本），这一本没有的再取《金匱要略方論》（简体本，识别错字较多）。
 # 写了“上/右 X 味”的，X 必须与目录的药味数相符才收；不写味数的（如“上锉麻豆大”）照收。
+# 方后注挂在方剂块前面那段条文上；附方前面的条文讲的是别的方，就不挂条文，只注所在的篇（fu）。
 
 # 方论本方名里的识别错字，只用来对照方名和条文
 FL_NAME_FIX = [("扶零", "茯苓"), ("梔", "栀"), ("防已", "防己"), ("已椒", "己椒"), ("土瓜极", "土瓜根")]
+# 原书方剂块的方名写法与目录不同的（只用来查找方剂块）
+JG_SRC_NAMES = {"赤小豆当归散": ["赤豆当归散"], "乌头赤石脂丸": ["赤石脂丸"]}
 # 药味数与目录写法不同、核对无误的方
 WEI_EXCEPTIONS = {"乌头桂枝汤": "乌头一味煎好，另以桂枝汤五合解之，目录把桂枝汤也列作一项"}
-# 方后注里核对后改正的错字（简体）。找不到原字串会直接报错，便于发现底本已经改动。
+ED_NAME = {"jg": "《金匱要略》", "fl": "《金匱要略方論》"}
+# 方后注里核对后改正的错字（简体），注明针对哪一本。原字串找不到、或这首方改取了另一本，都直接报错，
+# 便于发现底本或取用的版本已经改变。
 ERRATA_JG_PREP = [
-    ("大黄牡丹汤", "如先脓", "如无脓", "“无脓”误作“先脓”，据《金匮要略方论》改"),
-    ("枳术汤", "即当。", "即当散也。", "句末脱“散也”，据《金匮要略方论》补"),
-    ("乌头汤", "口父 咀", "㕮咀", "“㕮”字拆成了“口父”"),
-    ("下瘀血汤", "四九", "四丸", "“丸”误作“九”"),
-    ("附子粳米汤", "三日服", "日三服", "“日三服”误倒为“三日服”，据通行本乙正"),
-    ("橘枳姜汤", "■■", "愊愊", "方论本缺二字，据通行本补“愊愊”"),
-    ("大黄附子汤", "分温三服 若", "分温三服；若", "补标点"),
+    ("大黄牡丹汤", "jg", "如先脓", "如无脓", "“无脓”误作“先脓”，据《金匮要略方论》改"),
+    ("枳术汤", "jg", "即当。", "即当散也。", "句末脱“散也”，据《金匮要略方论》补"),
+    ("下瘀血汤", "fl", "四九", "四丸", "“丸”误作“九”"),
+    ("附子粳米汤", "fl", "三日服", "日三服", "“日三服”误倒为“三日服”，据通行本乙正"),
+    ("橘枳姜汤", "fl", "■■", "愊愊", "方论本缺二字，据通行本补“愊愊”"),
+    ("大黄附子汤", "fl", "分温三服 若", "分温三服；若", "补标点"),
 ]
 WEI_RE = r"(上|右)([一二三四五六七八九十]+)味"
 
@@ -392,13 +418,14 @@ def jingui_preps(jformulas, jchapters, report):
     for b in parse_fanglun_formulas(report):
         fl.setdefault(base_name(b["name"]), []).append(b)
 
-    out, missing = [], []
+    ptext = {p["id"]: p["text"] for p in paras}
+    out, missing, fallback = [], [], []
     for r in load_catalog():
         extra = r[4] if len(r) > 4 else {}
         if r[1] != "j" or extra.get("p"):
             continue
         name, n_herb = r[0], len(r[3].split())
-        names = [base_name(x) for x in [name] + extra.get("a", [])]
+        names = [base_name(x) for x in [name] + extra.get("a", []) + JG_SRC_NAMES.get(name, [])]
 
         def ok(prep):
             if not prep or not re.match(r"^(上|右)", prep):
@@ -406,12 +433,23 @@ def jingui_preps(jformulas, jchapters, report):
             m = re.match(WEI_RE, prep)
             return m is None or cn_small(m.group(2)) == n_herb or name in WEI_EXCEPTIONS
 
-        got = next(({"name": name, "after": f["after"], "prep": f["prep"], "ed": "jg"}
-                    for n in names for f in primary.get(n, []) if ok(f["prep"])), None)
-        if not got:
+        got = None
+        f = next((f for n in names for f in primary.get(n, []) if ok(f["prep"])), None)
+        if f:
+            got = {"name": name, "after": f["after"], "prep": f["prep"], "ed": "jg"}
+            if base_name(f["name"]) != base_name(name):
+                got["as"] = base_name(f["name"])          # 原书方名的写法
+            # 附方的方剂块前面那段条文讲的是别的方：不挂在那一段上，改注所在的篇
+            if not any(n in ptext.get(f["after"], "") for n in names + [base_name(f["name"])]):
+                got["after"], got["fu"] = None, f["ch"]
+        else:
+            if any(primary.get(n) for n in names):
+                fallback.append(name)
             b = next((b for n in names for b in fl.get(n, []) if ok(b["prep"])), None)
             if b:
                 got = {"name": name, "after": para_of(b["prev"], names + [base_name(b["name"])]), "prep": b["prep"], "ed": "fl"}
+                if base_name(b["name"]) != base_name(name):
+                    got["as"] = base_name(b["name"])
         if got:
             out.append(got)
         else:
@@ -419,18 +457,29 @@ def jingui_preps(jformulas, jchapters, report):
 
     # 方论本是简体本，个别字仍是繁体，与条文底本一样统一转换一次
     fl_items = [o for o in out if o["ed"] == "fl"]
-    for o, s in zip(fl_items, json.loads(t2s(json.dumps([o["prep"] for o in fl_items], ensure_ascii=False)))):
-        o["prep"] = s
-    for name, old, new, why in ERRATA_JG_PREP:
+    conv = json.loads(t2s(json.dumps([[o["prep"], o.get("as", "")] for o in fl_items], ensure_ascii=False)))
+    for o, (prep, as_) in zip(fl_items, conv):
+        o["prep"] = prep
+        if as_:
+            o["as"] = as_
+    for name, ed, old, new, why in ERRATA_JG_PREP:
         o = next((x for x in out if x["name"] == name), None)
-        if o is None or old not in o["prep"]:
-            raise SystemExit(f"勘误没有生效：{name} 方后注（{why}），底本可能已经修改，请复核")
+        if o is None or o["ed"] != ed or old not in o["prep"]:
+            now = ED_NAME[o["ed"]] if o else "（没有方后注）"
+            raise SystemExit(f"勘误没有生效：{name} 方后注（{why}）。这条勘误针对{ED_NAME[ed]}，现在取的是{now}；"
+                             "底本或取用的版本可能已经改变，请复核")
         o["prep"] = o["prep"].replace(old, new)
         report.append(f"[勘误] {name} 方后注：{why}")
     a = sum(o["ed"] == "jg" for o in out)
     report.append(f"[金匮] 方后注 {len(out)} 首（取自《金匮要略》{a} 首、《金匮要略方论》{len(out) - a} 首）；"
                   f"两本都没有的 {len(missing)} 首：{'、'.join(missing)}")
-    nolink = [o["name"] for o in out if not o["after"]]
+    if fallback:
+        report.append(f"[金匮] 《金匮要略》有方剂块、但方后注不可用（没写“上/右 X 味”或味数不符），改取方论本的 "
+                      f"{len(fallback)} 首：{'、'.join(fallback)}")
+    fu = [f"{o['name']}（第{o['fu']}篇）" for o in out if o.get("fu")]
+    if fu:
+        report.append(f"[金匮] 方后注取自附方、不挂条文的 {len(fu)} 首：{'、'.join(fu)}")
+    nolink = [o["name"] for o in out if not o["after"] and not o.get("fu")]
     if nolink:
         report.append(f"[金匮] 方后注找不到所属条文的 {len(nolink)} 首：{'、'.join(nolink)}")
     return out
@@ -517,7 +566,8 @@ def main():
         "chapters": jchapters,
         "formulas": jfang,
     }, "《金匮要略》第一至二十二篇条文，以及金匮方的方后注。底本：维基文库《金匱要略》，CC BY-SA 4.0。\n"
-       "// 方后注（formulas）先取《金匱要略》，缺的据《金匱要略方論》补（ed: jg / fl）；方剂组成见 data/formulas.js。")
+       "// 方后注（formulas）先取《金匱要略》，缺的据《金匱要略方論》补（ed: jg / fl）；方剂组成见 data/formulas.js。\n"
+       "// after 是方后注所附的条文；取自附方的不挂条文（after: null），fu 是附方所在的篇；as 是原书方名的写法。")
     n = sum(len(c["paras"]) for c in jchapters)
     report.append(f"[金匮] {len(jchapters)} 篇，条文 {n} 段（方剂行 {len(jformulas)} 处已从条文中剔除）")
     report.append("[金匮] 不在 GB2312 内的字：" + " ".join(f"{c}×{k}" for c, k in nongb(json.dumps(jchapters, ensure_ascii=False))[:40]))
