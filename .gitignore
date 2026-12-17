@@ -1,0 +1,5 @@
+.mcp.json
+.claude/
+tradesv3.sqlite
+.DS_Store
+__pycache__/
